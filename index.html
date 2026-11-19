@@ -275,7 +275,7 @@ const viewer = () => (typeof Live !== 'undefined' && Live.on && Live.meId && per
 const isCouncilViewer = () => { const v = viewer(); return !!(v && v.roles.includes('council')); };
 const councilIds = () => DB.people.filter(p => p.active !== false && p.roles.includes('council')).map(p => p.id);
 const initials = p => ((p.first || '?')[0] + (p.last || '')[0]).toUpperCase();
-const roleChip = r => `<span class="chip role-${r}">${r === 'staff' ? 'Staff' : r === 'council' ? 'Council' : 'Volunteer'}</span>`;
+const roleChip = r => `<span class="chip role-${r}">${r === 'staff' ? 'Staff' : r === 'council' ? 'Council' : r === 'child' ? 'Child' : 'Volunteer'}</span>`;
 const avColor = p => p.roles.includes('staff') ? '#1f4f9c' : p.roles.includes('council') ? '#B83280' : '#1f7a4a';
 function clearState(dt) { if (!dt) return {cls: 'bad', txt: 'Missing'}; const exp = addDays(dt, 365 * 5); const days = (dOf(exp) - dOf(TODAY)) / 864e5; if (days < 0) return {cls: 'bad', txt: 'Expired ' + fmt(exp)}; if (days < 90) return {cls: 'warn', txt: 'Renew by ' + fmt(exp)}; return {cls: 'ok', txt: 'Good to ' + fmt(exp, {month: 'short', year: 'numeric'})}; }
 const worksWithKids = p => (p.volunteer && (p.volunteer.teams || []).some(t => /Sunday School|Kid|Youth/.test(t))) || (p.rooms || []).some(r => /Kids Korner/.test(r));
@@ -335,7 +335,7 @@ function viewPeople() {
   const arch = S.role === 'archived'; const nArch = DB.people.filter(p => p.active === false).length;
   const L = DB.people.filter(p => (arch ? p.active === false : p.active !== false && (S.role === 'all' || p.roles.includes(S.role))) && (!q || [pname(p), p.phone, p.email, p.title, p.ec ? 'executive committee' : '', (p.staff || {}).title, ((p.volunteer || {}).teams || []).join(' '), ((p.council || {}).departments || []).join(' ')].join(' ').toLowerCase().includes(q))).sort((a, b) => a.last.localeCompare(b.last));
   return `<div class="day"><h1>${mm ? 'People' : 'Directory'}</h1><span class="muted">${L.length} shown</span><span style="flex:1"></span>${mm ? '<button class="btn gold" data-act="newPerson">+ Add a person</button>' : ''}</div>
-    <div class="row" style="margin-bottom:12px"><input class="inp" id="q" data-inp="q" placeholder="Search name, team, title or department" value="${esc(S.q)}" style="max-width:320px"><div class="rooms">${[['all', 'Everyone'], ['staff', 'Staff'], ['council', 'Council'], ['volunteer', 'Volunteers']].map(([k, l]) => `<button class="chipbtn ${S.role === k ? 'on' : ''}" data-act="role" data-v="${k}">${l}</button>`).join('')}${mm && (nArch || arch) ? `<button class="chipbtn ${arch ? 'on' : ''}" data-act="role" data-v="archived" title="People who have been archived — hidden from the normal lists">📦 Archived (${nArch})</button>` : ''}</div></div>
+    <div class="row" style="margin-bottom:12px"><input class="inp" id="q" data-inp="q" placeholder="Search name, team, title or department" value="${esc(S.q)}" style="max-width:320px"><div class="rooms">${[['all', 'Everyone'], ['staff', 'Staff'], ['council', 'Council'], ['volunteer', 'Volunteers'], ['child', 'Children']].map(([k, l]) => `<button class="chipbtn ${S.role === k ? 'on' : ''}" data-act="role" data-v="${k}">${l}</button>`).join('')}${mm && (nArch || arch) ? `<button class="chipbtn ${arch ? 'on' : ''}" data-act="role" data-v="archived" title="People who have been archived — hidden from the normal lists">📦 Archived (${nArch})</button>` : ''}</div></div>
     ${arch ? '<div class="tiny muted" style="margin:-4px 0 10px">Archived people are hidden from the lists, teams and reviews. Their history is kept. Open a person and choose Restore to bring them back.</div>' : ''}<div class="card scroll" style="padding:6px 10px"><table class="tbl"><thead><tr><th>Name</th><th>Role</th><th class="hide-sm">What they do</th><th class="hide-sm">Phone</th>${mm ? '<th>Clearances</th>' : ''}</tr></thead><tbody>
     ${L.map(p => `<tr class="click" data-act="profile" data-id="${p.id}"><td><div class="row" style="gap:8px;flex-wrap:nowrap"><div class="av" style="width:32px;height:32px;font-size:12.5px;background:${avColor(p)}">${esc(initials(p))}</div><b>${esc(pname(p))}</b>${p.active === false ? ' <span class="chip">Archived</span>' : ''}</div></td><td>${p.roles.map(roleChip).join(' ')}</td><td class="hide-sm small">${p.ec ? '<span class="chip ec" style="margin-right:4px">EC</span>' : ''}${esc([p.title, (p.staff || {}).title !== p.title && (p.staff || {}).title, !p.title && (p.council || {}).position && 'Council ' + p.council.position.toLowerCase() + ((p.council.departments || []).length ? ' · ' + p.council.departments.join(', ') : ''), ((p.volunteer || {}).teams || []).join(', ')].filter(Boolean).join(' · '))}</td><td class="hide-sm small" style="white-space:nowrap">${esc(p.phone)}</td>${mm ? `<td>${worksWithKids(p) ? `<span class="chip ${clearWorst(p)}">${clearWorst(p) === 'ok' ? '✓ current' : clearWorst(p) === 'warn' ? 'renew soon' : 'missing'}</span>` : '<span class="tiny muted">—</span>'}</td>` : ''}</tr>`).join('') || `<tr><td colspan="5" class="empty">${arch && !q ? 'No one is archived.' : 'No one matches.'}</td></tr>`}</tbody></table></div>`;
 }
@@ -618,7 +618,7 @@ function viewTeams() { const all = (DB.teams || []).slice().sort((a, b) => (b.ac
     <div class="tiny muted" style="margin-bottom:10px">Volunteer teams used across the DELC apps. Pick a person’s teams on their profile, or add people here.</div>
     <div class="teamgrid">${all.map(t => { const M = teamMembers(t.name); const lead = t.lead && person(t.lead); return `<button class="card teamcard ${t.active === false ? 'off' : ''}" data-act="editTeam" data-id="${t.id}"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><b class="tn">${esc(t.name)}</b><span class="chip">${M.length}</span></div>${lead ? `<div class="tiny">Lead: <b>${esc(pname(lead))}</b></div>` : ''}${t.about ? `<div class="tiny muted" style="margin-top:2px">${esc(t.about)}</div>` : ''}${TEAM_LINKS[t.name] ? `<div class="tiny" style="margin-top:4px;color:var(--navy-2)">🔗 Linked to ${TEAM_LINKS[t.name]}</div>` : ''}${t.active === false ? '<div class="tiny muted">Inactive</div>' : ''}<div class="tiny muted" style="margin-top:6px">${M.slice(0, 4).map(p => esc(pname(p))).join(', ')}${M.length > 4 ? ` +${M.length - 4} more` : ''}</div></button>`; }).join('')}</div>`; }
 function teamModal(t) { const isNew = !t; t = t ? JSON.parse(JSON.stringify(t)) : {id: 't' + uid(), name: '', about: '', lead: '', active: true}; const old = t.name;
-  const people = DB.people.filter(p => p.active !== false).sort((a, b) => a.last.localeCompare(b.last)); const mem = new Set(isNew ? [] : teamMembers(old).map(p => p.id));
+  const people = DB.people.filter(p => p.active !== false && !(p.roles || []).includes('child')).sort((a, b) => a.last.localeCompare(b.last)); const mem = new Set(isNew ? [] : teamMembers(old).map(p => p.id));
   S.modal = {t, mem, html: () => { const linked = TEAM_LINKS[old];
     return `${head(isNew ? 'New team' : 'Team: ' + esc(old))}<div class="stack">
       <label class="f" for="tm_n">Team name<input id="tm_n" value="${esc(t.name)}" ${linked ? 'readonly' : ''} placeholder="e.g. Funeral Lunch Team"></label>${linked ? `<div class="tiny muted" style="margin-top:-6px">🔗 This name links the team to ${linked}, so it can’t be renamed here.</div>` : ''}
@@ -907,6 +907,40 @@ function printReview(r) {
 A.printReview = () => { const r = cur(); if (r) printReview(r); };
 const _viewReviewPr = viewReview;
 viewReview = function (r) { const h = _viewReviewPr(r); return canPrintReview(r) && canSeeReview(r) ? h.replace('<button class="btn sm ghost" data-act="back">← Back</button></div>', '<button class="btn sm ghost" data-act="back">← Back</button> <button class="btn sm" data-act="printReview" style="margin-left:6px">🖨 Print</button></div>') : h; };
+/* ======== Families and children from delcEDUCATION (2026-11-18) ========
+   The database link (edu_family_sync) keeps a light record for each child (name, grade, birth year, class, family) and
+   marks parents with their family. delcEDUCATION stays the source for children: allergies, health notes and pickups live only there. */
+const pFams = p => (p && Array.isArray(p.families) ? p.families : []);
+const isChild = p => !!p && (p.roles || []).includes('child');
+const famMembersP = fid => DB.people.filter(q => q.active !== false && pFams(q).some(f => f.id === fid));
+const childLine = p => p && p.child ? [p.child.grade, p.child.room].filter(Boolean).join(' · ') : '';
+function famSection(p) {
+  const F = []; pFams(p).forEach(f => { if (!F.some(x => x.id === f.id)) F.push(f); }); if (!F.length) return '';
+  const link = (q, sub) => q.id === p.id ? `<b>${esc(pname(q))}</b> <span class="tiny muted">(this person)</span>` : `<button class="linkbtn" data-act="profile" data-id="${q.id}">${esc(pname(q))}</button>${sub ? ` <span class="tiny muted">${esc(sub)}</span>` : ''}`;
+  return `<section class="card famcard" style="grid-column:1/-1"><div class="sec"><h2>Family</h2><span class="tiny muted">from delcEDUCATION</span></div>
+    <div class="famgrid">${F.map(f => { const M = famMembersP(f.id); const par = M.filter(q => pFams(q).some(x => x.id === f.id && x.role === 'parent')); const kids = M.filter(q => pFams(q).some(x => x.id === f.id && x.role === 'child')).sort((a, b) => ((a.child || {}).birth_year || 0) - ((b.child || {}).birth_year || 0));
+      return `<div><div style="font-weight:800;margin-bottom:6px">👨‍👩‍👧 ${esc(f.name || 'Family')}</div>
+        <div class="lbl">Parents / guardians</div>${par.map(q => { const rel = (pFams(q).find(x => x.id === f.id && x.role === 'parent') || {}).rel; return `<div class="list-item"><span>${link(q, rel)}</span><span class="tiny">${esc(q.phone || '')}</span></div>`; }).join('') || '<div class="small muted">None listed</div>'}
+        <div class="lbl" style="margin-top:8px">Children</div>${kids.map(q => `<div class="list-item"><span>${link(q, childLine(q))}</span></div>`).join('') || '<div class="small muted">None listed</div>'}</div>`; }).join('')}</div></section>`;
+}
+const _viewProfileFam = viewProfile;
+viewProfile = function (p) { let h = _viewProfileFam(p); if (!p) return h;
+  if (isChild(p)) {
+    const by = (p.child || {}).birth_year;
+    h = h.replace(/<button class="btn" data-act="(?:editPerson|archPerson|restorePerson)"[^>]*>[^<]*<\/button>/g, '')
+         .replace(/(<h1 style="font-size:26px">[^<]*<\/h1>)/, `$1<div class="muted small">${esc(['Child', childLine(p), by ? 'born ' + by : ''].filter(Boolean).join(' · '))}</div>`)
+         .replace('<div class="prof">', `<div class="notice info" style="margin-bottom:12px">Children are kept in <b>delcEDUCATION</b> — changes made there update this record. Allergies, health notes and who can pick up stay only in delcEDUCATION.</div><div class="prof">`);
+  }
+  return h.replace('<div class="prof">', '<div class="prof">' + famSection(p)); };
+/* directory: what a child is in, and "Parent of …" */
+const _viewPeopleFam = viewPeople;
+viewPeople = function () { let h = _viewPeopleFam();
+  DB.people.forEach(p => { const extra = isChild(p) ? childLine(p) : (p.apps || {}).edufam || ''; if (!extra) return;
+    h = h.replace(new RegExp(`(<tr class="click" data-act="profile" data-id="${p.id.replace(/[^\w-]/g, '')}">[\\s\\S]*?<td class="hide-sm small">)([\\s\\S]*?)(</td>)`), (m, a, b, c) => a + b + (b.replace(/<[^>]*>/g, '').trim() ? ' · ' : '') + esc(extra) + c); });
+  return h; };
+(function () { const st = document.createElement('style'); st.textContent = `.role-child{background:#fdf0e1;color:#9a5b13}.famgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}.linkbtn{background:none;border:0;padding:0;color:var(--navy);font:inherit;font-weight:700;cursor:pointer;text-decoration:underline}`; document.head.appendChild(st); })();
+if (!LIVE_CFG || /[?&]demo\b/.test(location.search)) { try { render(); } catch (_) {} }
+
 </script>
 
 </body>
