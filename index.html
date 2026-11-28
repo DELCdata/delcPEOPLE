@@ -2,6 +2,36 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script id="delc-guard">/* DELC input guard (2026-11-27) — same block in every delcAPP.
+ 1) Windows: a click on a window's dark background only counts when the press started there too. Dragging to highlight
+    words in a box and letting go outside the window no longer closes it.
+ 2) Date & time boxes: browsers report a change as soon as one part (like the hour) is typed, and apps that redraw on a
+    change threw the cursor out before the minutes. Typed changes now wait until you leave the box or press Enter.
+    Picking from the calendar pop-up is not held. */
+(function(){
+  var down=null;
+  window.addEventListener('mousedown',function(e){down=e.target;},true);
+  window.addEventListener('click',function(e){
+    var s=down,t=e.target;down=null;
+    if(!s||s===t||!t||!t.contains||!t.contains(s))return;
+    var inBox=s.closest&&s.closest('input,textarea,select,[contenteditable]');
+    var sel='';try{sel=String(window.getSelection()||'');}catch(x){}
+    if(inBox||sel){e.stopImmediatePropagation();e.preventDefault();}
+  },true);
+  if(window.DELC_NO_DATE_HOLD)return;
+  function dt(t){return !!(t&&t.tagName==='INPUT'&&/^(date|time|datetime-local|month|week)$/.test(t.type));}
+  function flush(t){t.__dh=0;if(!t.__dp)return;t.__dp=0;
+    ['input','change'].forEach(function(n){var ev=new Event(n,{bubbles:true});ev.__delcReplay=1;t.dispatchEvent(ev);});}
+  window.addEventListener('keydown',function(e){var t=e.target;if(!dt(t))return;
+    if(e.key==='Enter'){flush(t);return;}
+    if(e.key&&(e.key.length===1||/^(Backspace|Delete|ArrowUp|ArrowDown)$/.test(e.key)))t.__dh=1;},true);
+  function hold(e){var t=e.target;if(dt(t)&&t.__dh&&!e.__delcReplay){e.stopImmediatePropagation();t.__dp=1;}}
+  window.addEventListener('input',hold,true);
+  window.addEventListener('change',hold,true);
+  window.addEventListener('focusout',function(e){if(dt(e.target))flush(e.target);},true);
+})();
+</script>
+
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script src="https://delcdata.github.io/DELCAppsHub/delc-kit.js?v=4"></script>
 <script src="https://delcdata.github.io/DELCAppsHub/shared-auth.js?v=3"></script>
@@ -832,14 +862,14 @@ const keyNames = p => holdersOf(p).flatMap(h => h.keys.map(k => keyById(k.key_id
 function keysCard(p) {
   const H = holdersOf(p);
   const rows = H.flatMap(h => h.keys.map(k => { const K = keyById(k.key_id); return `<div class="list-item"><span><b>${esc(K.name)}</b>${K.tag ? ` <span class="chip">${esc(K.tag)}</span>` : ''}${k.copy ? ` <span class="tiny muted">copy ${esc(k.copy)}</span>` : ''}${K.opens ? `<div class="tiny muted">Opens: ${esc(K.opens)}</div>` : ''}${h.group_name ? `<div class="tiny muted">Held for ${esc(h.group_name)}</div>` : ''}</span><span class="tiny muted">${k.issued ? 'Issued ' + fmt(k.issued) : ''}</span></div>`; })).join('');
-  return `<section class="card"><div class="sec"><h2>🔑 Keys</h2><a class="btn sm" href="${FAC_URL}" target="_blank" rel="noopener" style="text-decoration:none">Manage in delcFACILITIES ↗</a></div>
+  return `<section class="card"><div class="sec"><h2>🔑 Keys</h2><a class="btn sm" href="${FAC_URL}" style="text-decoration:none">Manage in delcFACILITIES</a></div>
     ${rows || `<div class="small muted">${KEYS.loaded ? 'No church keys signed out to them.' : 'Loading keys…'}</div>`}<div class="tiny muted" style="margin-top:6px">From delcFACILITIES ▸ Keys. Keys are given out, returned or reported lost there.</div></section>`;
 }
 function keysSummary() {
   const out = KEYS.holders.filter(keyOut);
   const byKey = KEYS.keys.map(K => ({K, who: out.filter(h => h.keys.some(k => k.key_id === K.id))})).filter(x => x.who.length);
   const name = h => { const p = DB.people.find(x => h.person_id === 'people:' + x.id || h.person_id === x.id); return p ? `<button class="linkbtn" data-act="profile" data-id="${p.id}">${esc(pname(p))}</button>` : `${esc(h.name)} <span class="tiny muted">(not in delcPEOPLE)</span>`; };
-  return `<div class="card" style="margin-bottom:12px"><div class="sec"><h2>🔑 Keys signed out</h2><span class="tiny muted">${out.length} ${out.length === 1 ? 'person holds' : 'people hold'} keys</span><span style="flex:1"></span><a class="btn sm" href="${FAC_URL}" target="_blank" rel="noopener" style="text-decoration:none">Manage in delcFACILITIES ↗</a></div>
+  return `<div class="card" style="margin-bottom:12px"><div class="sec"><h2>🔑 Keys signed out</h2><span class="tiny muted">${out.length} ${out.length === 1 ? 'person holds' : 'people hold'} keys</span><span style="flex:1"></span><a class="btn sm" href="${FAC_URL}" style="text-decoration:none">Manage in delcFACILITIES</a></div>
     ${byKey.map(({K, who}) => `<div class="list-item"><span><b>${esc(K.name)}</b>${K.tag ? ` <span class="chip">${esc(K.tag)}</span>` : ''}${K.opens ? `<div class="tiny muted">${esc(K.opens)}</div>` : ''}</span><span class="small" style="text-align:right">${who.map(name).join(', ')}</span></div>`).join('') || `<div class="small muted">${KEYS.loaded ? 'No keys are signed out.' : 'Loading…'}</div>`}</div>`;
 }
 const _viewPeopleK = viewPeople;
