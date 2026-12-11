@@ -495,7 +495,7 @@ const A = {
   openReview: d => { S.review = d.id; render(); scrollTo(0, 0); },
   newReview: d => { const r = {id: 'r' + uid(), person_id: d.id, year: S.year, status: 'Goals set', goals: [], ratings: [], self: '', checkin: '', summary: ''}; DB.reviews.push(r); persist(); S.review = r.id; render(); goalsModal(r); },
   startYear: () => { const pool = DB.people.filter(p => p.active !== false && p.roles.includes('staff')); let n = 0; pool.forEach(p => { if (!DB.reviews.some(r => r.person_id === p.id && r.year === YEAR)) { const last = DB.reviews.filter(r => r.person_id === p.id).sort((a, b) => b.year - a.year)[0]; DB.reviews.push({id: 'r' + uid(), person_id: p.id, year: YEAR, status: 'Goals set', goals: last ? last.goals.map(g => ({...g, id: 'g' + uid()})) : [], ratings: [], self: '', checkin: '', summary: ''}); n++; } }); persist(); S.tab = 'reviews'; S.year = YEAR; render(); toast(n ? `Started ${plural(n, 'review')} — last year’s goals copied in to edit` : 'Everyone already has a review'); },
-  stage: d => { const r = cur(); const i = Math.max(0, Math.min(3, STAGES.indexOf(r.status) + +d.v)); r.status = STAGES[i]; persist(); render(); toast(r.status === 'Rating open' ? 'Ratings opened — council members see it on their list' : 'Moved to ' + r.status); },
+  stage: d => { const r = cur(); const i = Math.max(0, Math.min(3, STAGES.indexOf(r.status) + +d.v)); r.status = STAGES[i]; persist(); render(); toast(r.status === 'Rating open' ? 'Ratings opened — council members see it on their list' : 'Moved to ' + r.status); if (r.status === 'Rating open' && +d.v > 0) pplNotify({mode: 'ratings_open', id: r.id}); },
   editGoals: () => goalsModal(cur()),
   goalAdd: () => { grabGoals(); S.modal.G.push({id: 'g' + uid(), text: '', measure: ''}); renderModal(); },
   goalDel: d => { grabGoals(); S.modal.G.splice(+d.i, 1); renderModal(); },
@@ -970,6 +970,22 @@ viewPeople = function () { let h = _viewPeopleFam();
   return h; };
 (function () { const st = document.createElement('style'); st.textContent = `.role-child{background:#fdf0e1;color:#9a5b13}.famgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}.linkbtn{background:none;border:0;padding:0;color:var(--navy);font:inherit;font-weight:700;cursor:pointer;text-decoration:underline}`; document.head.appendChild(st); })();
 if (!LIVE_CFG || /[?&]demo\b/.test(location.search)) { try { render(); } catch (_) {} }
+
+/* ---- Review emails (2026-12-10): opening ratings emails each council member; the email button opens the review (?review=<id>) ---- */
+function pplNotify(body) {
+  if (typeof Live === 'undefined' || !Live.on || !LIVE_CFG) return;
+  let n = 0; const go = async () => { if (Live.pending && n++ < 20) { setTimeout(go, 500); return; }
+    try { const r = await fetch(LIVE_CFG.url + '/functions/v1/people-send-email', {method: 'POST', headers: {apikey: LIVE_CFG.key, Authorization: 'Bearer ' + LIVE_CFG.key, 'Content-Type': 'application/json'}, body: JSON.stringify({...body, sent_by: (viewer() && pname(viewer())) || ''})}).then(x => x.json());
+      if (r && r.sent) toast(`📧 Emailed ${r.sent} council member${r.sent === 1 ? '' : 's'}${(r.missing || []).length ? ' — no email on file for ' + r.missing.join(', ') : ''}`);
+      else if (r && (r.missing || []).length) toast('No email on file for ' + r.missing.join(', '));
+      else if (r && !r.ok && r.error && !/too old/i.test(r.error)) toast('Saved — but the emails didn’t go out: ' + r.error); } catch (_) { toast('Saved — but the email service couldn’t be reached'); } };
+  setTimeout(go, 900);
+}
+(function () { try { const v = new URLSearchParams(location.search).get('review'); if (v) sessionStorage.setItem('ppl_review', v); } catch (_) {} })();
+if (typeof LIVE_CFG !== 'undefined' && LIVE_CFG) { const _st = LIVE_CFG.started; LIVE_CFG.started = function () { if (_st) _st.apply(this, arguments);
+  let id = null; try { id = sessionStorage.getItem('ppl_review'); sessionStorage.removeItem('ppl_review'); } catch (_) {} if (!id) return;
+  if (/[?&]review=/.test(location.search)) history.replaceState(null, '', location.pathname);
+  setTimeout(() => { const r = DB.reviews.find(x => x.id === id); if (!r) { toast('That review isn’t available to you'); return; } S.tab = 'reviews'; S.year = r.year; S.review = id; render(); scrollTo(0, 0); }, 60); }; }
 
 </script>
 
