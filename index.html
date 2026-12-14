@@ -905,6 +905,115 @@ viewProfile = function (p) {
   .chipbtn:has(input:checked){border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
   .linkbtn{border:0;background:none;padding:0;color:var(--navy,#1B3254);font:inherit;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:2px}`; document.head.appendChild(st); })();
 
+/* ======== Duplicates & merge (2026-12-13) ========
+   Mutual Ministry sees "Possible duplicates" (same name, or same first name with the same email or phone) on the Dashboard and People.
+   Merge picks which details to keep; the server (people_merge) moves council, F&B, key, contact, note and review links to the kept record
+   and deletes the other one. "Not the same person" stores not_dup on both records. Children in delcEDUCATION are merged there. */
+const dnorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, '');
+const dphone = s => { const d = String(s || '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+function dupPairs() {
+  const L = (DB.people || []).filter(p => p.active !== false); const out = []; const at = {};
+  const add = (a, b, why) => { const k = [a.id, b.id].sort().join('|'); if ((a.not_dup || []).includes(b.id) || (b.not_dup || []).includes(a.id)) return;
+    if (at[k]) { if (!at[k].why.includes(why)) at[k].why.push(why); return; } at[k] = {k, a, b, why: [why]}; out.push(at[k]); };
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j];
+    const fa = dnorm(a.first), fb = dnorm(b.first), la = dnorm(a.last), lb = dnorm(b.last); if (!fa || !fb) continue;
+    if (fa === fb && la && la === lb) add(a, b, 'Same name');
+    if (fa === fb && a.email && b.email && a.email.trim().toLowerCase() === b.email.trim().toLowerCase()) add(a, b, 'Same first name and email');
+    if (fa === fb && dphone(a.phone) && dphone(a.phone) === dphone(b.phone)) add(a, b, 'Same first name and phone'); }
+  return out;
+}
+const bothKids = (a, b) => !!(a.edu_kid && b.edu_kid && a.edu_kid !== b.edu_kid);
+const linkCount = p => (p.hub ? 2 : 0) + (p.from_board ? 1 : 0) + (p.fb_vol ? 1 : 0) + (p.edu_adult ? 1 : 0) + (String(p.id).startsWith('edu-') ? -1 : 0) + Object.keys(p.apps || {}).length * .1;
+const dupBanner = () => { if (!isMM()) return ''; const n = dupPairs().length; if (!n) return '';
+  return `<div class="notice warn" style="margin-bottom:12px;align-items:center">⚠️ <div style="flex:1"><b>${n === 1 ? 'A possible duplicate' : n + ' possible duplicates'}.</b> The same person may be in delcPEOPLE twice. Review and merge them so everyone has one record.</div><button class="btn sm" data-act="dupList">Review</button></div>`; };
+const _viewDashD = viewDash; viewDash = function () { const h = _viewDashD(); const b = dupBanner(); return b ? h.replace('<div class="stats">', b + '<div class="stats">') : h; };
+const _viewPeopleD = viewPeople; viewPeople = function () { let h = _viewPeopleD(); const b = dupBanner(); if (b && S.role !== 'archived') h = h.replace(/(<div class="row" style="margin-bottom:12px"><input class="inp" id="q")/, b + '$1'); return h; };
+
+function dupListModal() {
+  const P = dupPairs(); const act = (DB.people || []).filter(p => p.active !== false).sort((a, b) => (a.last + a.first).localeCompare(b.last + b.first));
+  const who = p => `<b>${esc(pname(p))}</b> ${(p.roles || []).map(roleChip).join(' ')}<div class="tiny muted">${esc([p.email, p.phone, p.hub && '🔑 ' + p.hub].filter(Boolean).join(' · ') || 'no contact info')}</div>`;
+  const opt = sel => act.map(p => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.last + ', ' + p.first)}${(p.roles || []).length ? ' — ' + esc(p.roles.join(', ')) : ''}</option>`).join('');
+  S.modal = {html: () => `${head('Possible duplicates')}<div class="stack">
+    ${P.length ? P.map(x => `<div class="card" style="padding:12px 14px"><div class="grid2" style="gap:12px">${'<div>' + who(x.a) + '</div><div>' + who(x.b) + '</div>'}</div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><span class="tiny muted" style="flex:1">${esc(x.why.join(' · '))}</span>
+      ${bothKids(x.a, x.b) ? '<span class="tiny" style="color:var(--bad)">Both are children in delcEDUCATION — merge them in delcEDUCATION (that merges them here too).</span>' : `<button class="btn sm pri" data-act="dupMerge" data-a="${esc(x.a.id)}" data-b="${esc(x.b.id)}">Merge…</button>`}
+      <button class="btn sm" data-act="dupNot" data-a="${esc(x.a.id)}" data-b="${esc(x.b.id)}">Not the same person</button></div></div>`).join('') : '<div class="notice info">No possible duplicates right now.</div>'}
+    <details class="card" style="padding:12px 14px"><summary style="cursor:pointer;font-weight:700">Merge two other records (different spelling, nickname…)</summary>
+      <div class="grid2" style="margin-top:10px"><label class="f">First record<select id="dm_a"><option value="">Pick a person…</option>${opt('')}</select></label><label class="f">Second record<select id="dm_b"><option value="">Pick a person…</option>${opt('')}</select></label></div>
+      <button class="btn sm" data-act="dupPick" style="margin-top:8px">Compare &amp; merge…</button></details>
+    </div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-act="close">Close</button></div>`};
+  renderModal();
+}
+const MERGE_FIELDS = [['first', 'First name'], ['last', 'Last name'], ['phone', 'Phone'], ['email', 'Email'], ['emergency', 'Emergency contact', v => v && (v.name || v.phone) ? [v.name, v.phone].filter(Boolean).join(' · ') : ''], ['title', 'Title'], ['hub', 'DELC Apps username'], ['staff', 'Staff details', v => v ? [v.title, v.status, v.hire && 'hired ' + v.hire].filter(Boolean).join(' · ') : ''], ['council', 'Council details', v => v ? [v.position, (v.departments || []).join(', '), v.term_end && 'term ends ' + v.term_end].filter(Boolean).join(' · ') : '']];
+const uniq = a => [...new Set(a.filter(x => x != null && x !== ''))];
+function mergedPerson(K, D, pick) {
+  const x = JSON.parse(JSON.stringify(K)); const from = f => pick[f] === 'drop' ? D : K;
+  MERGE_FIELDS.forEach(([f]) => { const src = from(f); x[f] = src[f] != null && src[f] !== '' ? JSON.parse(JSON.stringify(src[f])) : (K[f] != null && K[f] !== '' ? K[f] : D[f]); });
+  x.roles = uniq([...(K.roles || []), ...(D.roles || [])]); x.rooms = uniq([...(K.rooms || []), ...(D.rooms || [])]);
+  x.apps = Object.assign({}, D.apps || {}, K.apps || {});
+  const vt = uniq([...((K.volunteer || {}).teams || []), ...((D.volunteer || {}).teams || [])]); x.volunteer = K.volunteer || D.volunteer ? {...(D.volunteer || {}), ...(K.volunteer || {}), teams: vt, since: [(K.volunteer || {}).since, (D.volunteer || {}).since].filter(Boolean).sort()[0] || TODAY} : null;
+  if (!x.staff && D.staff) x.staff = D.staff; if (!x.council && D.council) x.council = D.council; if (!x.child && D.child) x.child = D.child;
+  const cl = {}; ['child_abuse', 'police', 'fbi'].forEach(k => { cl[k] = [(K.clearances || {})[k], (D.clearances || {})[k]].filter(Boolean).sort().pop() || ''; }); x.clearances = cl;
+  x.training_exp = [K.training_exp, D.training_exp].filter(Boolean).sort().pop() || ''; x.training = K.training || D.training || '';
+  const fam = {}; [...(K.families || []), ...(D.families || [])].forEach(f => { fam[f.id + '|' + f.role] = f; }); x.families = Object.values(fam);
+  x.notes = uniq([K.notes, D.notes].map(s => String(s || '').trim())).join('\n\n');
+  x.mm = !!(K.mm || D.mm); x.ec = !!(K.ec || D.ec); x.active = true;
+  ['edu_kid', 'edu_adult'].forEach(k => { if (!x[k] && D[k]) x[k] = D[k]; });
+  x.not_dup = uniq([...(K.not_dup || []), ...(D.not_dup || [])]).filter(id => id !== K.id && id !== D.id); x.id = K.id; return x;
+}
+function mergeModal(aId, bId) {
+  const a = person(aId), b = person(bId); if (!a || !b || a.id === b.id) { toast('Pick two different people'); return; }
+  if (bothKids(a, b)) { toast('Both are children in delcEDUCATION — merge them there'); return; }
+  const keep0 = linkCount(b) > linkCount(a) ? b.id : a.id;
+  S.modal = {keep: keep0, pick: {}, a, b, html: () => { const m = S.modal; const K = m.keep === a.id ? a : b, D = K === a ? b : a;
+    const val = (p, f, fmt) => { const v = p[f]; return fmt ? fmt(v) : (v == null ? '' : String(v)); };
+    const rows = MERGE_FIELDS.map(([f, label, fmt]) => { const kv = val(K, f, fmt), dv = val(D, f, fmt); if (!kv && !dv) return ''; const same = kv === dv; const side = m.pick[f] || (kv ? 'keep' : 'drop');
+      const cell = (s, v) => same ? `<td>${esc(v) || '<span class="muted">—</span>'}</td>` : `<td><label class="row small" style="gap:6px;font-weight:600;align-items:flex-start"><input type="radio" name="mp_${f}" data-mp="${f}" value="${s}" ${side === s ? 'checked' : ''} ${v ? '' : 'disabled'}> <span>${esc(v) || '<span class="muted">—</span>'}</span></label></td>`;
+      return `<tr><th style="text-align:left;font-size:12.5px;color:var(--muted);padding-right:10px;white-space:nowrap">${label}</th>${cell('keep', kv)}${cell('drop', dv)}</tr>`; }).join('');
+    const M = mergedPerson(K, D, m.pick);
+    const links = [K.hub || D.hub ? 'DELC Apps sign-in' : '', K.from_board || D.from_board ? 'delcBOARD council record' : '', K.fb_vol || D.fb_vol ? 'F&B volunteer record' : '', K.edu_kid || D.edu_kid ? 'delcEDUCATION child' : '', K.edu_adult || D.edu_adult ? 'delcEDUCATION teacher' : ''].filter(Boolean);
+    return `${head('Merge two records')}<div class="stack">
+      <div class="notice info">Pick which record to keep and which details win. Everything else is combined, and the other record is removed. Links to other apps (council, F&amp;B, keys, notes, reviews) move to the kept record.</div>
+      <div class="scroll"><table class="tbl" style="min-width:520px"><thead><tr><th></th>
+        <th><label class="row" style="gap:6px"><input type="radio" name="mkeep" data-mkeep="${esc(K.id)}" checked> Keep this record</label><div class="tiny muted">${esc(pname(K))} · ${(K.roles || []).join(', ') || 'no role'}</div></th>
+        <th><label class="row" style="gap:6px"><input type="radio" name="mkeep" data-mkeep="${esc(D.id)}"> Keep this one instead</label><div class="tiny muted">${esc(pname(D))} · ${(D.roles || []).join(', ') || 'no role'}</div></th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      <div class="card" style="padding:10px 14px;background:var(--soft,#f5f7fb)"><div class="small"><b>Combined automatically:</b> roles (${esc(M.roles.join(', ') || 'none')})${((M.volunteer || {}).teams || []).length ? ', teams (' + esc(M.volunteer.teams.join(', ')) + ')' : ''}, clearances and training (the newest date wins), families, private notes${links.length ? ', and ' + esc(links.join(', ')) : ''}.</div></div>
+      ${K.hub && D.hub && K.hub !== D.hub ? `<div class="notice warn">Both records have a DELC Apps username (${esc(K.hub)} and ${esc(D.hub)}). The one you pick above stays linked; the other sign-in still works but won’t point at a record here.</div>` : ''}
+    </div><div class="row" style="justify-content:flex-end;margin-top:14px;gap:8px"><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="dupDo"${m.busy ? ' disabled' : ''}>${m.busy ? 'Merging…' : 'Merge into one record'}</button></div>`; }};
+  renderModal();
+}
+document.addEventListener('change', e => { const m = S.modal; if (!m || !m.a || !m.b) return; const t = e.target;
+  if (t.dataset.mkeep) { m.keep = t.dataset.mkeep; m.pick = {}; renderModal(); }
+  else if (t.dataset.mp) { m.pick[t.dataset.mp] = t.value; renderModal(); } });
+async function reloadLive() { const L = await Live.fetchAll(); Live.last = Live.snap(L); const keep = LIVE_CFG.keep ? LIVE_CFG.keep(DB) : {}; DB = Object.assign(Live.build(L), keep); if (LIVE_CFG.after) LIVE_CFG.after(); if (typeof Notes !== 'undefined') Notes.ready = false; }
+Object.assign(A, {
+  dupList: () => dupListModal(),
+  dupPick: () => { const a = $('#dm_a').value, b = $('#dm_b').value; if (!a || !b || a === b) { toast('Pick two different people'); return; } mergeModal(a, b); },
+  dupMerge: d => mergeModal(d.a, d.b),
+  dupNot: d => { const a = person(d.a), b = person(d.b); if (!a || !b) return;
+    [[a, b], [b, a]].forEach(([x, y]) => { const i = DB.people.findIndex(q => q.id === x.id); DB.people[i] = {...DB.people[i], not_dup: uniq([...(x.not_dup || []), y.id])}; });
+    persist(); toast('OK — they won’t be flagged again'); dupListModal(); render(); },
+  dupDo: async () => { const m = S.modal; if (!m || m.busy) return; const K = m.keep === m.a.id ? m.a : m.b, D = K === m.a ? m.b : m.a; const M = mergedPerson(K, D, m.pick);
+    if (!confirm(`Merge ${pname(D)} into ${pname(M)}?\n\nThe other record is removed. This can’t be undone here (the nightly backup can restore it).`)) return;
+    m.busy = true; renderModal();
+    try {
+      if (Live.on) {
+        if (Live.pending || Live.busy) { await Live.flush(); }
+        const r = await fetch(`${LIVE_CFG.url}/rest/v1/rpc/people_merge`, {method: 'POST', headers: Live.hdr(), body: JSON.stringify({p_keep: K.id, p_drop: D.id, p_data: M, p_by: (Live.sess && Live.sess.username) || 'delcPEOPLE'})});
+        if (!r.ok) { let msg = 'Merge failed (' + r.status + ')'; try { const j = await r.json(); msg = j.message || msg; } catch (_) {} throw new Error(msg); }
+        await reloadLive();
+      } else {
+        const i = DB.people.findIndex(q => q.id === K.id); DB.people[i] = M; DB.people = DB.people.filter(q => q.id !== D.id);
+        (DB.reviews || []).forEach(r => { if (r.person_id === D.id) r.person_id = K.id; (r.ratings || []).forEach(x => { if (x.rater === D.id) x.rater = K.id; }); });
+        (DB.pnotes || []).forEach(n => { if (n.person_id === D.id || n.person_id === 'people:' + D.id) n.person_id = n.person_id.replace(D.id, K.id); });
+        persist();
+      }
+      S.modal = null; renderModal(); if (S.person === D.id) S.person = K.id; render(); toast('Merged — ' + pname(M) + ' now has one record');
+    } catch (e) { m.busy = false; renderModal(); alert(e.message || String(e)); }
+  }
+});
+
 liveBoot(() => { persist(); render(); loadRooms(); loadKeys(true); });
 
 /* ---- printed staff review (2026-11-14): Mutual Ministry any time; the staff member once it's complete. Individual council scores are never printed. ---- */
